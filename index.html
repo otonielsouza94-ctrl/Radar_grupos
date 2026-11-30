@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Radar de Grupos</title>
+<meta name="description" content="Organizador de grupos e publicações — Achados e Promoções">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><div><strong>Radar de Grupos</strong><small>Achados e Promoções</small></div></div>
+  <div class="row"><button id="btnInstall" class="chip hidden" type="button">Instalar</button><a class="chip" href="#/ajustes" aria-label="Ajustes e backup">⚙ Ajustes</a></div>
+</header>
+<main id="view" tabindex="-1"></main>
+<nav class="tabbar" id="tabbar">
+  <a href="#/hoje" data-tab="hoje"><span class="ic">◉</span>Hoje</a>
+  <a href="#/fila" data-tab="fila"><span class="ic">▦</span>Fila</a>
+  <a href="#/produtos" data-tab="produtos"><span class="ic">▣</span>Produtos</a>
+  <a href="#/grupos" data-tab="grupos"><span class="ic">◎</span>Grupos</a>
+  <a href="#/painel" data-tab="painel"><span class="ic">▲</span>Painel</a>
+</nav>
+<dialog id="sheet"><div id="sheetBody"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
