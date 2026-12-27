@@ -20,7 +20,7 @@ Interface em português, feita para celular Android. Os dados ficam só no apare
 | `app.js` | Toda a lógica do app |
 | `sw.js` | Service worker (funciona offline e atualiza sozinho) |
 | `manifest.webmanifest` | Instalação na tela inicial |
-| `icon.svg` | Ícone do app |
+| `icon.svg`, `icon-*.png` | Ícones do app (os PNG são gerados a partir do SVG) |
 | `.nojekyll` | Evita o GitHub Pages tratar os arquivos como site Jekyll |
 
 Não precisa compilar nada. É HTML, CSS e JavaScript puros.
@@ -32,6 +32,12 @@ Não precisa compilar nada. É HTML, CSS e JavaScript puros.
 3. Espere 1 a 2 minutos e atualize o endereço do app (às vezes precisa limpar o cache do Chrome).
 
 Quem for manter depois (Grok, ChatGPT, Codex ou Gemini) pode editar os arquivos da raiz e enviar um commit na `main`. Não use pastas `dist` ou `build`.
+
+## Encontrar e cadastrar grupos
+
+- Em **Grupos › Encontrar grupos novos**, o app sugere termos pelos nichos dos seus produtos e pela sua cidade, e abre a busca de grupos do Facebook.
+- Com o app instalado no Android, use **Compartilhar › Radar Grupos** em um grupo do Facebook ou em um produto: o cadastro abre com o link preenchido.
+- Link comum de loja não gera comissão. Troque pelo seu link de afiliado antes de salvar.
 
 ## Backup
 
