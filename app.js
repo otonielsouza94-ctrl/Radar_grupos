@@ -5,7 +5,8 @@
 
 /* ---------- Constantes ---------- */
 const KEY = 'radar-grupos-v1';
-const APP_VERSION = '1.0.1';
+const KEY_PENDING = 'radar-grupos-pendente'; // post aberto no Facebook, aguardando o "Publicou?"
+const APP_VERSION = '1.1.0';
 const DAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const DAYS_FULL = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 const STORES = { amazon: 'Amazon', ml: 'Mercado Livre', shopee: 'Shopee', outra: 'Outra loja' };
@@ -20,16 +21,22 @@ const DEFAULT_INVITE = 'Pessoal, criei um canal só de achados e promoções que
 function blankState() {
   return {
     v: 1, products: [], groups: [], posts: [],
-    settings: { dailyCap: 4, planDays: 7, whatsapp: '', telegram: '', inviteTemplate: DEFAULT_INVITE, lastBackup: null }
+    settings: { dailyCap: 4, planDays: 7, whatsapp: '', telegram: '', inviteTemplate: DEFAULT_INVITE, city: '', lastBackup: null }
   };
 }
 let S = load();
 function load() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(KEY);
+    raw = localStorage.getItem(KEY);
     if (!raw) return blankState();
     return normalizeState(JSON.parse(raw));
-  } catch (e) { console.error(e); return blankState(); }
+  } catch (e) {
+    console.error(e);
+    // guarda uma cópia antes que o próximo save() escreva por cima
+    try { if (raw) localStorage.setItem(KEY + '-corrompido', raw); } catch (_) { /* sem espaço */ }
+    return blankState();
+  }
 }
 function normalizeState(d) {
   const b = blankState();
@@ -65,7 +72,7 @@ const weekStart = s => { const w = wday(s); return addDays(s, w === 0 ? -6 : 1 -
 const fmtDate = s => { const d = parseISO(s); return DAYS[d.getDay()].toLowerCase() + ', ' + pad(d.getDate()) + '/' + pad(d.getMonth() + 1); };
 const dayLabel = s => s === today() ? 'Hoje' : s === addDays(today(), 1) ? 'Amanhã' : s === addDays(today(), -1) ? 'Ontem' : fmtDate(s);
 const brl = v => (v === '' || v == null || isNaN(v)) ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const num = v => { if (v === '' || v == null) return ''; let s = String(v).trim().replace(/[R$\s]/g, ''); if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); const n = Number(s); return isNaN(n) ? '' : n; };
+const num = v => { if (v === '' || v == null) return ''; let s = String(v).trim().replace(/[R$\s]/g, ''); if (s.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); const n = Number(s); return isNaN(n) ? '' : n; };
 const numIn = v => v === '' || v == null ? '' : String(v).replace('.', ',');
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const normText = t => norm(t).replace(/https?:\/\/\S+/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -91,7 +98,7 @@ function textVars(p) {
   const precoVal = brl(p.price);
   const nome = String(p.name || '').trim();
   return {
-    nome, nomeMin: nome.charAt(0).toLowerCase() + nome.slice(1), precoVal, voltTxt,
+    nome, nomeMin: /^\p{Lu}\p{Ll}/u.test(nome) ? nome.charAt(0).toLowerCase() + nome.slice(1) : nome, precoVal, voltTxt,
     precoLinha: precoVal ? `💰 ${precoVal} ${STORE_PREP[p.store] || 'na loja'}\n` : `🛍️ ${STORES[p.store] || 'Loja'}\n`,
     precoFrase: precoVal ? ` por ${precoVal}` : '',
     loja: STORE_PREP[p.store] || 'na loja', lojaNome: STORES[p.store] || 'Loja',
@@ -224,8 +231,15 @@ function autoPlan(days) {
 
 /* ---------- UI básica ---------- */
 let toastT;
-function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
+function toast(msg, ms = 2600) {
+  const t = $('#toast');
+  // com a janela aberta, o aviso precisa estar dentro dela; fora, fica escondido atrás
+  const host = sheet.open ? sheet : document.body;
+  if (t.parentNode !== host) host.appendChild(t);
+  t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms);
+}
 const sheet = $('#sheet');
+sheet.addEventListener('close', () => document.body.appendChild($('#toast')));
 function openSheet(title, html, onReady) {
   $('#sheetBody').innerHTML = `<div class="sheethead"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Fechar">×</button></div>${html}`;
   if (!sheet.open) sheet.showModal();
@@ -372,6 +386,7 @@ VIEWS.produtos = () => {
 function productForm(p) {
   p = p || { store: 'shopee', voltage: 'na' };
   openSheet(p.id ? 'Editar produto' : 'Novo produto', `<form id="fProd" autocomplete="off">
+    ${p.shared ? '<div class="alert">Confira o link: ele só gera comissão se foi criado na sua conta de afiliado. O link comum da loja não conta.</div>' : ''}
     <label>Nome do produto *</label><input name="name" required value="${esc(p.name)}" placeholder="Ex.: Air fryer 4L">
     <label>Nicho / categoria <span class="hint">separe por vírgula: cozinha, casa, pet…</span></label><input name="tags" value="${esc(p.tags)}" placeholder="cozinha, casa">
     <div class="grid2"><div><label>Preço (R$)</label><input name="price" inputmode="decimal" value="${esc(numIn(p.price))}" placeholder="199,90"></div>
@@ -425,7 +440,7 @@ VIEWS.grupos = () => {
   let h = `<h1>Grupos <span class="muted small">(${S.groups.length})</span></h1>
     <input class="search" type="search" placeholder="Buscar grupo ou nicho…" value="${esc(grpQ)}" data-input="grpQ">
     <div class="tabs">${[['todos', 'Todos'], ...Object.entries(GSTATUS)].map(([k, v]) => `<button class="${grpF === k ? 'on' : ''}" data-act="grpF" data-id="${k}">${v}</button>`).join('')}</div>
-    <div class="alert info small">Ache os grupos pela busca do próprio Facebook, entre, leia as regras e cadastre aqui. O app não busca nem posta sozinho (a Meta não permite).</div>`;
+    <div class="btns one" style="margin:0 0 10px"><button class="btn sec" data-act="findGroups">🔎 Encontrar grupos novos</button></div>`;
   if (!list.length) h += `<div class="empty"><div class="big">👥</div><p>${S.groups.length ? 'Nenhum grupo nesse filtro.' : 'Nenhum grupo ainda.<br>Toque em "+ Grupo".'}</p></div>`;
   const ws = weekStart(today()), we = addDays(ws, 6);
   h += list.map(g => {
@@ -439,7 +454,7 @@ VIEWS.grupos = () => {
   return h + `<button class="btn fab" data-act="editGroup">+ Grupo</button>`;
 };
 function groupForm(g) {
-  g = g || { status: 'ativo', activity: 'nsei', affiliate: 'sim', days: [0, 1, 2, 3, 4, 5, 6], affDays: [], maxWeek: 2, maxDay: 1, allowsInvite: false };
+  if (!g || !g.id) g = Object.assign({ status: 'ativo', activity: 'nsei', affiliate: 'sim', days: [0, 1, 2, 3, 4, 5, 6], affDays: [], maxWeek: 2, maxDay: 1, allowsInvite: false }, g);
   openSheet(g.id ? 'Editar grupo' : 'Novo grupo', `<form id="fGrp" autocomplete="off">
     <label>Link do grupo no Facebook *</label><input name="url" type="url" inputmode="url" required value="${esc(g.url)}" placeholder="https://facebook.com/groups/…">
     <label>Nome do grupo *</label><input name="name" required value="${esc(g.name)}" placeholder="Ex.: Achadinhos Cozinha Juazeiro">
@@ -467,7 +482,7 @@ function groupForm(g) {
       if (!days.length) return toast('Marque pelo menos um dia pra postar.');
       if (d.affiliate === 'dias' && !affDays.length) return toast('Marque os dias em que o grupo aceita link.');
       const url = cleanUrl(d.url);
-      const dup = S.groups.find(x => x.id !== g.id && x.url && x.url.replace(/\/+$/, '') === url.replace(/\/+$/, ''));
+      const dup = S.groups.find(x => x.id !== g.id && x.url && sameUrl(x.url, url));
       if (dup && !confirmBox(`Já existe um grupo com esse link: "${dup.name}". Salvar mesmo assim?`)) return;
       const o = Object.assign(g.id ? G(g.id) : { id: uid(), created: Date.now() }, {
         url, name: d.name.trim(), tags: d.tags.trim(), members: num(d.members), status: d.status, activity: d.activity || 'nsei',
@@ -501,6 +516,71 @@ function groupDetail(id) {
         <button class="btn sm" data-act="schedule" data-g="${g.id}" data-p="${p.id}">Agendar</button></div></div>`).join('')
       : '<p class="small muted">Nenhum produto com nicho parecido. Confira os nichos do grupo e dos produtos.</p>'}
     ${g.allowsInvite ? `<div class="btns one"><button class="btn sec" data-act="schedule" data-g="${g.id}" data-type="convite">📣 Agendar convite pro meu canal</button></div>` : ''}`);
+}
+
+/* ---------- Encontrar grupos (abre a busca do próprio Facebook) ---------- */
+const searchUrl = q => 'https://www.facebook.com/search/groups/?q=' + encodeURIComponent(q);
+function searchTerms(city) {
+  const count = {};
+  S.products.filter(productOk).forEach(p => tagsOf(p.tags).forEach(t => { count[t] = (count[t] || 0) + 1; }));
+  const niches = Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 6);
+  const terms = ['achadinhos', 'promoções e ofertas'].concat(...niches.map(n => ['achadinhos ' + n, 'promoções ' + n]));
+  return city ? [...terms.slice(0, 2).map(t => t + ' ' + city), 'compra e venda ' + city, ...terms] : terms;
+}
+function findGroups() {
+  const linksHtml = city => searchTerms(city).map(t => `<a class="btn ghost" href="${esc(searchUrl(t))}" target="_blank" rel="noopener">${esc(t)}</a>`).join('');
+  openSheet('Encontrar grupos', `<p class="small">Toque em um termo para abrir a busca de grupos do Facebook.</p>
+    <form id="fFind" autocomplete="off"><label>Buscar outro termo</label><div class="row"><input name="q" type="search" required placeholder="Ex.: utilidades domésticas"><button class="btn" type="submit">Buscar</button></div></form>
+    <label for="findCity">Sua cidade <span class="hint">opcional, mostra grupos da região</span></label><input id="findCity" value="${esc(S.settings.city)}" placeholder="Ex.: Juazeiro">
+    <h3 style="margin-top:16px">Termos sugeridos</h3>
+    ${S.products.length ? '' : '<p class="small muted">Cadastre produtos com nicho para receber mais sugestões.</p>'}
+    <div class="btns" id="findTerms">${linksHtml(S.settings.city)}</div>
+    <div class="alert info small"><b>Achou um grupo bom?</b> Entre, leia as regras e toque em Compartilhar › Mais › Radar Grupos (com o app instalado). Ou copie o link e cadastre aqui.</div>
+    <div class="btns one"><button class="btn" data-act="editGroup">+ Cadastrar grupo</button></div>`, b => {
+    $('#fFind', b).addEventListener('submit', e => { e.preventDefault(); openExternal(searchUrl(e.target.elements.q.value.trim())); });
+    $('#findCity', b).addEventListener('input', e => {
+      S.settings.city = e.target.value.trim(); save();
+      $('#findTerms', b).innerHTML = linksHtml(S.settings.city);
+    });
+  });
+}
+
+/* ---------- Receber links pelo "Compartilhar" do Android ---------- */
+const sameUrl = (a, b) => String(a).replace(/\/+$/, '') === String(b).replace(/\/+$/, '');
+function storeOf(host) {
+  if (/(^|\.)(amazon\.|amzn\.|a\.co$)/.test(host)) return 'amazon';
+  if (/(^|\.)(mercadolivre\.|mercadolibre\.|meli\.)/.test(host)) return 'ml';
+  if (/(^|\.)(shopee\.|shp\.ee$)/.test(host)) return 'shopee';
+  return 'outra';
+}
+function parseShared(params) {
+  const title = params.get('title') || '', text = params.get('text') || '';
+  const found = [params.get('url'), text, title].join(' ').match(/https?:\/\/[^\s<>"]+/i);
+  if (!found) return null;
+  let u; try { u = new URL(found[0]); } catch (e) { return null; }
+  const clean = s => s.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const name = clean(title) || clean(text), host = u.hostname.toLowerCase();
+  if (/(^|\.)(facebook\.com|fb\.com|fb\.me)$/.test(host)) {
+    const m = u.pathname.match(/^\/groups\/([^/]+)/);
+    return { kind: 'group', name, url: m ? 'https://www.facebook.com/groups/' + m[1] : u.href };
+  }
+  return { kind: 'product', name, url: u.href, store: storeOf(host) };
+}
+function receiveShared() {
+  const params = new URLSearchParams(location.search);
+  if (!['title', 'text', 'url'].some(k => params.has(k))) return false;
+  const d = parseShared(params);
+  history.replaceState(null, '', location.pathname + (d && d.kind === 'group' ? '#/grupos' : '#/produtos'));
+  render();
+  if (!d) { toast('Não encontrei um link no que foi compartilhado.', 4000); return true; }
+  if (d.kind === 'group') {
+    const old = S.groups.find(g => sameUrl(g.url, d.url));
+    if (old) { groupDetail(old.id); toast('Esse grupo já está cadastrado.'); } else groupForm({ name: d.name, url: d.url });
+  } else {
+    const old = S.products.find(p => sameUrl(p.link, d.url));
+    if (old) { productDetail(old.id); toast('Esse produto já está cadastrado.'); } else productForm({ name: d.name, link: d.url, store: d.store, voltage: 'na', shared: true });
+  }
+  return true;
 }
 
 /* ---------- POST (criar / editar / publicar) ---------- */
@@ -596,7 +676,21 @@ function postForm(x) {
 }
 
 /* ---------- Publicação assistida ---------- */
-let pendingReturn = null;
+function setPending(id) {
+  try { if (id) localStorage.setItem(KEY_PENDING, JSON.stringify({ id, at: Date.now() })); else localStorage.removeItem(KEY_PENDING); } catch (e) { /* ok */ }
+}
+// Fica salvo porque o Android pode fechar o app enquanto o Facebook está aberto.
+function takePending() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(KEY_PENDING)); } catch (e) { /* ok */ }
+  setPending(null);
+  return p && Date.now() - p.at < 12 * 36e5 ? p.id : null;
+}
+function openExternal(url) {
+  const a = document.createElement('a');
+  a.href = url; a.target = '_blank'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function copyText(t) {
   let ok = false;
   try {
@@ -615,10 +709,9 @@ function copyOpen(id) {
   const x = byId(S.posts, id), g = x && G(x.groupId); if (!x || !g) return;
   x.text = ensurePubli(x.text); save();
   copyText(x.text);
-  pendingReturn = id;
+  setPending(id);
   toast('Texto copiado! No grupo, toque em "Escreva algo…" e cole.', 4000);
-  const w = window.open(g.url, '_blank', 'noopener');
-  if (!w) setTimeout(() => { location.href = g.url; }, 600);
+  openExternal(g.url);
 }
 async function sharePost(id) {
   syncTextFromSheet(id);
@@ -632,8 +725,8 @@ async function sharePost(id) {
 function markPublished(id) {
   const x = byId(S.posts, id); if (!x) return;
   x.status = 'publicado'; x.publishedAt = Date.now();
-  if (x.date < today()) x.date = today();
-  pendingReturn = null;
+  x.date = today();
+  setPending(null);
   save(); closeSheet(); toast('✓ Marcado como publicado'); render(true);
 }
 function askPublished(id) {
@@ -645,7 +738,9 @@ function askPublished(id) {
     <p class="small muted">Se o grupo pede aprovação do admin, marque como publicado mesmo assim.</p>`);
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && pendingReturn) { const id = pendingReturn; pendingReturn = null; setTimeout(() => askPublished(id), 300); }
+  if (document.visibilityState !== 'visible') return;
+  const id = takePending();
+  if (id) setTimeout(() => askPublished(id), 300);
 });
 
 /* ---------- PAINEL ---------- */
@@ -764,6 +859,7 @@ const ACTIONS = {
   },
   editGroup: id => groupForm(id ? G(id) : null),
   group: groupDetail,
+  findGroups,
   delGroup: id => {
     if (!confirmBox('Apagar este grupo?\nPosts planejados nele também serão apagados. O histórico de publicados fica.')) return;
     S.groups = S.groups.filter(g => g.id !== id); S.posts = S.posts.filter(x => !(x.groupId === id && x.status === 'planejado'));
@@ -857,4 +953,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 window.addEventListener('storage', e => { if (e.key === KEY) { S = load(); render(true); } });
 
-render();
+if (!receiveShared()) {
+  render();
+  const id = takePending();
+  if (id) askPublished(id);
+}
